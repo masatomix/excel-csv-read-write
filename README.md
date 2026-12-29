@@ -57,6 +57,24 @@ console.table(results)
 
 
 
+## Excel テンプレートを使った Blob 出力
+
+`json2excelBlob` の第5引数に、ブラウザで選択した Excel ファイル（`File` または `Blob`）を渡せます。
+指定したシートの A1 から右に連続する文字列を見出しとして使い、2 行目からその順にデータを書き込みます。
+テンプレートを省略すると、従来通りデータのキーから見出しを作成します。
+
+```typescript
+import { json2excelBlob } from 'excel-csv-read-write'
+
+// 「商品」シートの A1 が id、B1 が name の場合、A2 に 1、B2 に「りんご」が入ります。
+const template = await fetch('/template.xlsx').then((response) => response.blob())
+const rows = [{ name: 'りんご', id: 1 }]
+const blob = await json2excelBlob(rows, '商品', undefined, undefined, template)
+```
+
+Node.js でも戻り値は型定義通り `Blob` です。従来の `Buffer` が必要な場合は
+`Buffer.from(await blob.arrayBuffer())` で変換できます。
+
 ## Contributing
 
 Contributions, issues and feature requests are welcome!<br />Feel free to check [issues page](https://github.com/masatomix/excel-csv-read-write/issues).

@@ -414,56 +414,47 @@ export const json2workbook: (arg: {
   }
 
 /**
- * 引数のJSON配列を、指定したテンプレートを用いて、指定したファイルに出力します。
+ * JSON配列をExcelのBlobとして出力します。
  * @param instances JSON配列
- * @param sheetName テンプレートExcelのシート名(シート名で出力する)
- * @param applyStyles 出力時のExcelを書式フォーマットしたい場合に使用する。
+ * @param sheetName 出力先のシート名
+ * @param converters 列ごとの値の変換処理
+ * @param applyStyles データ書き込み後の書式設定
+ * @param template テンプレートのExcelファイル。A1から右に並ぶ見出しをキーにして2行目から書き込みます。
  */
 export const json2excelBlob = async (
   instances: unknown[],
   sheetName = 'Sheet1',
   converters?: Converters,
   applyStyles?: (instances: unknown[], workbook: XlsxPopulate.Workbook, sheetName: string) => void,
+  template?: Blob,
 ): Promise<Blob> => {
-  let headings: string[] = [] // ヘッダ名の配列
-  const workbook = await XlsxPopulate.fromBlankAsync()
-  if (instances.length > 0) {
-    headings = createHeaderFromInstances(instances)
-  }
+  const workbook = template
+    ? await excelFromArrayBuffer(await template.arrayBuffer())
+    : await XlsxPopulate.fromBlankAsync()
 
-  if (instances.length > 0) {
-    const csvArrays: unknown[][] = createCsvArrays(headings, instances, converters)
-    // console.table(csvArrays)
-    const rowCount = instances.length
-    const columnCount = headings.length
+  if (!template) {
+    json2workbook({ instances, workbook, sheetName, converters, applyStyles })
+  } else if (instances.length > 0) {
     const sheet = workbook.sheet(sheetName)
+    if (!sheet) throw new Error(`Template sheet not found: ${sheetName}`)
 
-    sheet.cell('A1').value(csvArrays as unknown as string)
-
-    // データがあるところには罫線を引く(細いヤツ)
-    const startCell = sheet.cell('A1')
-    const endCell = startCell.relativeCell(rowCount, columnCount - 1)
-
-    sheet.range(startCell, endCell).style('border', {
-      top: { style: 'hair' },
-      left: { style: 'hair' },
-      bottom: { style: 'hair' },
-      right: { style: 'hair' },
-    })
-
-    // よくある整形パタン。
-    // sheet.range(`C2:C${rowCount + 1}`).style('numberFormat', '@') // 書式: 文字(コレをやらないと、見かけ上文字だが、F2で抜けると数字になっちゃう)
-    // sheet.range(`E2:F${rowCount + 1}`).style('numberFormat', 'yyyy/mm/dd') // 書式: 日付
-    // sheet.range(`H2:H${rowCount + 1}`).style('numberFormat', 'yyyy/mm/dd hh:mm') // 書式: 日付+時刻
-
-    if (applyStyles) {
-      applyStyles(instances, workbook, sheetName)
+    const headings: string[] = []
+    const lastColumn = sheet.usedRange()?.endCell().columnNumber() ?? 0
+    for (let column = 1; column <= lastColumn; column++) {
+      const heading = sheet.cell(1, column).value()
+      if (typeof heading !== 'string' || !heading) break
+      headings.push(heading)
     }
+    if (!headings.length) throw new Error(`Missing template header at ${sheetName}!A1`)
+
+    const rows = createCsvArrays(headings, instances, converters).slice(1)
+    // undefined のセルにテンプレートの値が残らないよう、出力範囲の値だけをクリアする。
+    sheet.range(2, 1, rows.length + 1, headings.length).clear().value(rows)
+    applyStyles?.(instances, workbook, sheetName)
   }
 
-  const blob: Blob = await workbook.outputAsync() as Blob
-
-  return blob
+  const buffer = await workbook.outputAsync('arraybuffer') as ArrayBuffer
+  return new Blob([buffer], { type: XlsxPopulate.MIME_TYPE })
 }
 
 const toFullPath = (str: string): string => (path.isAbsolute(str) ? str : path.join(path.resolve(''), str))
